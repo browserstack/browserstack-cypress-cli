@@ -1819,6 +1819,28 @@ describe("capabilityHelper.js", () => {
       chai.assert.include(warnStub.firstCall.args[0], "only on Chrome browsers");
     });
 
+    it("does not warn for an unflagged browser when accessibility is requested per browser", () => {
+      const platforms = capabilityHelper.getAccessibilityPlatforms(config({ headless: false }, [
+        { browser: "chrome", os: "Windows 10", versions: ["latest"], accessibility: true },
+        { browser: "firefox", os: "Windows 10", versions: ["latest"] },
+      ]));
+      chai.assert.deepEqual(platforms, [true, false]);
+      sinon.assert.notCalled(warnStub);
+    });
+
+    it("disables and warns for every platform when none can scan", () => {
+      const platforms = capabilityHelper.getAccessibilityPlatforms(config({ accessibility: true, headless: false }, [
+        { browser: "firefox", os: "Windows 10", versions: ["latest"] },
+        { browser: "edge", os: "Windows 11", versions: ["latest"] },
+        { browser: "chrome", os: "Windows 11", versions: ["90"] },
+      ]));
+      chai.assert.deepEqual(platforms, [false, false, false]);
+      sinon.assert.calledThrice(warnStub);
+      chai.assert.include(warnStub.getCall(0).args[0], "disabled for Windows 10-firefox");
+      chai.assert.include(warnStub.getCall(1).args[0], "disabled for Windows 11-edge");
+      chai.assert.include(warnStub.getCall(2).args[0], "greater than 94");
+    });
+
     it("disables accessibility for Chrome 94 and below", () => {
       const platforms = capabilityHelper.getAccessibilityPlatforms(config({ accessibility: true, headless: false }, [
         { browser: "chrome", os: "Windows 10", versions: ["94", 90, "95", "latest-1"] },

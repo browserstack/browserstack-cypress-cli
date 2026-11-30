@@ -1718,6 +1718,21 @@ describe("runs", () => {
       });
     });
 
+    it("warns exactly once for a root-level request on a headless run", () => {
+      return run({ accessibility: true }, chrome).then(() => {
+        sinon.assert.calledOnce(logger.warn);
+        sinon.assert.calledWithMatch(logger.warn, /disabled for Windows 10-chrome.*headless/);
+      });
+    });
+
+    it("warns once for a non-Chrome browser with a root-level request", () => {
+      return run({ accessibility: true, headless: false }, [{ browser: "firefox", os: "Windows 10", versions: ["latest"] }]).then(() => {
+        sinon.assert.calledOnce(logger.warn);
+        sinon.assert.calledWithMatch(logger.warn, /disabled for Windows 10-firefox.*only on Chrome browsers/);
+        sinon.assert.calledOnceWithExactly(checkAndSetAccessibilityStub, sinon.match.object, false);
+      });
+    });
+
     it("does not resolve platforms when accessibility is not requested", () => {
       return run({}, chrome).then(() => {
         sinon.assert.notCalled(capabilityHelperStub.getAccessibilityPlatforms);
