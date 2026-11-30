@@ -1569,4 +1569,118 @@ describe("runs", () => {
         });
     });
   });
+
+  describe("accessibility platform guard before build start", () => {
+    let sandbox, utilsStub, checkAndSetAccessibilityStub, capabilityHelperStub;
+    const realCapabilityHelper = require("../../../../bin/helpers/capabilityHelper");
+
+    const utilsFunctions = [
+      "normalizeTestReportingEnvVars", "setDebugMode", "deleteResults", "setCypressConfigFilename",
+      "setUsageReportingFlag", "setDefaults", "setUsername", "setAccessKey", "setBuildName",
+      "setCypressTestSuiteType", "setGeolocation", "setTimezone", "setSpecTimeout", "setUserSpecs",
+      "setTestEnvs", "setBuildTags", "validateCollectorUrls", "setO11yProcessHooks", "setSystemEnvs",
+      "setLocal", "setNetworkLogs", "setLocalMode", "setLocalIdentifier", "setLocalConfigFile",
+      "setNoWrap", "processAutoImportDependencies", "setCypressNpmDependency", "setNodeVersion",
+      "setConfig", "setCLIMode", "setOtherConfigs", "isJSONInvalid", "sendUsageReport",
+    ];
+
+    const loadRuns = () => proxyquire("../../../../bin/commands/runs", {
+      "../helpers/utils": utilsStub,
+      "../helpers/capabilityHelper": capabilityHelperStub,
+      "../helpers/getInitialDetails": { getInitialDetails: sandbox.stub().resolves({}) },
+      "../helpers/packageInstaller": { packageSetupAndInstaller: sandbox.stub().resolves({}) },
+      "../helpers/atsHelper": { isTurboScaleSession: sandbox.stub().returns(false) },
+      "../testObservability/helper/helper": { setTestObservabilityFlags: sandbox.stub().returns([false, true]) },
+      "../accessibility-automation/helper": {
+        checkAccessibilityPlatform: sandbox.stub().returns(false),
+        isAccessibilityPluginLoaded: sandbox.stub().returns(true),
+      },
+      "../testhub/utils": {
+        checkAndSetAccessibility: checkAndSetAccessibilityStub,
+        shouldProcessEventForTesthub: sandbox.stub().returns(false),
+        findAvailablePort: sandbox.stub().resolves(5348),
+      },
+    });
+
+    const run = (runSettings, browsers, runArgs = {}) => {
+      const config = {
+        auth: { username: "random-username", access_key: "random-access-key" },
+        browsers,
+        run_settings: Object.assign({ cypress_config_file: "cypress.config.js" }, runSettings),
+      };
+      utilsStub.validateBstackJson.resolves(config);
+      return loadRuns()(Object.assign({}, args, runArgs), rawArgs).catch(() => {});
+    };
+
+    const chrome = [{ browser: "chrome", os: "Windows 10", versions: ["latest"] }];
+
+    beforeEach(() => {
+      sandbox = sinon.createSandbox();
+      utilsStub = {};
+      utilsFunctions.forEach((name) => { utilsStub[name] = sandbox.stub(); });
+      utilsStub.validateBstackJson = sandbox.stub();
+      utilsStub.getConfigPath = sandbox.stub().returns("browserstack.json");
+      utilsStub.getErrorCodeFromMsg = sandbox.stub().returns("random-error-code");
+      utilsStub.setHeaded = sandbox.stub().callsFake((bsConfig, runArgs) => {
+        if (runArgs.headed === true) bsConfig.run_settings.headless = false;
+      });
+      utilsStub.setBrowsers = sandbox.stub().resolves();
+      checkAndSetAccessibilityStub = sandbox.stub();
+      capabilityHelperStub = {
+        validate: sandbox.stub().rejects("random-error"),
+        getAccessibilityPlatforms: sandbox.spy(realCapabilityHelper.getAccessibilityPlatforms),
+      };
+      sandbox.stub(logger, "warn");
+    });
+
+    afterEach(() => {
+      sandbox.restore();
+    });
+
+    it("disables accessibility before build start when headless is unset", () => {
+      return run({ accessibility: true }, chrome).then(() => {
+        sinon.assert.calledOnceWithExactly(checkAndSetAccessibilityStub, sinon.match.object, false);
+      });
+    });
+
+    it("disables accessibility before build start when headless is true", () => {
+      return run({ accessibility: true, headless: true }, chrome).then(() => {
+        sinon.assert.calledOnceWithExactly(checkAndSetAccessibilityStub, sinon.match.object, false);
+      });
+    });
+
+    it("keeps accessibility when headless is false", () => {
+      return run({ accessibility: true, headless: "false" }, chrome).then(() => {
+        sinon.assert.calledOnceWithExactly(checkAndSetAccessibilityStub, sinon.match.object, true);
+      });
+    });
+
+    it("keeps accessibility when --headed is passed", () => {
+      return run({ accessibility: true }, chrome, { headed: true }).then(() => {
+        sinon.assert.callOrder(utilsStub.setHeaded, utilsStub.setBrowsers, capabilityHelperStub.getAccessibilityPlatforms, checkAndSetAccessibilityStub);
+        sinon.assert.calledOnceWithExactly(checkAndSetAccessibilityStub, sinon.match.object, true);
+      });
+    });
+
+    it("disables accessibility when no platform is Chrome", () => {
+      return run({ accessibility: true, headless: false }, [{ browser: "firefox", os: "Windows 10", versions: ["latest"] }]).then(() => {
+        sinon.assert.calledOnceWithExactly(checkAndSetAccessibilityStub, sinon.match.object, false);
+      });
+    });
+
+    it("keeps accessibility when at least one platform supports it", () => {
+      return run({ accessibility: true, headless: false }, [
+        { browser: "firefox", os: "Windows 10", versions: ["latest"] },
+        { browser: "chrome", os: "Windows 10", versions: ["latest"] },
+      ]).then(() => {
+        sinon.assert.calledOnceWithExactly(checkAndSetAccessibilityStub, sinon.match.object, true);
+      });
+    });
+
+    it("does not resolve platforms when accessibility is not requested", () => {
+      return run({}, chrome).then(() => {
+        sinon.assert.notCalled(capabilityHelperStub.getAccessibilityPlatforms);
+      });
+    });
+  });
 });

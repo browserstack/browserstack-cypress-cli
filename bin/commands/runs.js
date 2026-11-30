@@ -106,6 +106,12 @@ module.exports = function run(args, rawArgs) {
 
       // set spec timeout
       utils.setSpecTimeout(bsConfig, args);
+
+      // run test in headed mode
+      utils.setHeaded(bsConfig, args);
+
+      //set browsers
+      await utils.setBrowsers(bsConfig, args);
     }
 
     
@@ -125,6 +131,19 @@ module.exports = function run(args, rawArgs) {
       logger.warn(Constants.userMessages.ACCESSIBILITY_PLUGIN_NOT_LOADED);
       accessibilityPluginNotLoaded = true;
       isAccessibilitySession = false;
+    }
+
+    // Headless mode and non-Chrome browsers cannot run Accessibility scans; if no platform can,
+    // drop accessibility before build start so no Accessibility build is registered.
+    if (isAccessibilitySession && isBrowserstackInfra) {
+      try {
+        if (!capabilityHelper.getAccessibilityPlatforms(bsConfig).some((platform) => String(platform) === 'true')) {
+          logger.debug('Accessibility disabled for the build as no platform supports it');
+          isAccessibilitySession = false;
+        }
+      } catch (err) {
+        logger.debug(`Unable to resolve accessibility platforms: ${err}`);
+      }
     }
 
     checkAndSetAccessibility(bsConfig, isAccessibilitySession);
@@ -160,9 +179,6 @@ module.exports = function run(args, rawArgs) {
       // set Local Config File
       utils.setLocalConfigFile(bsConfig, args);
 
-      // run test in headed mode
-      utils.setHeaded(bsConfig, args);
-
       // set the no-wrap
       utils.setNoWrap(bsConfig, args);
 
@@ -196,9 +212,6 @@ module.exports = function run(args, rawArgs) {
     if(isBrowserstackInfra) {
       // set node version
       utils.setNodeVersion(bsConfig, args);
-
-      //set browsers
-      await utils.setBrowsers(bsConfig, args);
 
       //set config (--config)
       utils.setConfig(bsConfig, args);
