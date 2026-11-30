@@ -1571,7 +1571,7 @@ describe("runs", () => {
   });
 
   describe("accessibility platform guard before build start", () => {
-    let sandbox, utilsStub, checkAndSetAccessibilityStub, capabilityHelperStub;
+    let sandbox, utilsStub, checkAndSetAccessibilityStub, capabilityHelperStub, perBrowserAccessibility;
     const realCapabilityHelper = require("../../../../bin/helpers/capabilityHelper");
 
     const utilsFunctions = [
@@ -1592,7 +1592,7 @@ describe("runs", () => {
       "../helpers/atsHelper": { isTurboScaleSession: sandbox.stub().returns(false) },
       "../testObservability/helper/helper": { setTestObservabilityFlags: sandbox.stub().returns([false, true]) },
       "../accessibility-automation/helper": {
-        checkAccessibilityPlatform: sandbox.stub().returns(false),
+        checkAccessibilityPlatform: sandbox.stub().returns(perBrowserAccessibility),
         isAccessibilityPluginLoaded: sandbox.stub().returns(true),
       },
       "../testhub/utils": {
@@ -1626,6 +1626,7 @@ describe("runs", () => {
       });
       utilsStub.setBrowsers = sandbox.stub().resolves();
       checkAndSetAccessibilityStub = sandbox.stub();
+      perBrowserAccessibility = false;
       capabilityHelperStub = {
         validate: sandbox.stub().rejects("random-error"),
         getAccessibilityPlatforms: sandbox.spy(realCapabilityHelper.getAccessibilityPlatforms),
@@ -1674,6 +1675,23 @@ describe("runs", () => {
         { browser: "chrome", os: "Windows 10", versions: ["latest"] },
       ]).then(() => {
         sinon.assert.calledOnceWithExactly(checkAndSetAccessibilityStub, sinon.match.object, true);
+      });
+    });
+
+    it("keeps a per-browser accessibility request when --browser replaces the browser list", () => {
+      perBrowserAccessibility = true;
+      utilsStub.setBrowsers = sandbox.stub().callsFake((bsConfig) => {
+        bsConfig.browsers = [{ browser: "chrome", os: "Windows 10", versions: ["latest"] }];
+        return Promise.resolve();
+      });
+      return run({ headless: false }, [{ browser: "chrome", os: "Windows 10", versions: ["latest"], accessibility: true }], { browser: "chrome" }).then(() => {
+        sinon.assert.calledOnceWithExactly(checkAndSetAccessibilityStub, sinon.match.object, true);
+      });
+    });
+
+    it("keeps a browser entry's explicit accessibility false", () => {
+      return run({ accessibility: true, headless: false }, [{ browser: "chrome", os: "Windows 10", versions: ["latest"], accessibility: false }]).then(() => {
+        sinon.assert.calledOnceWithExactly(checkAndSetAccessibilityStub, sinon.match.object, false);
       });
     });
 

@@ -135,9 +135,14 @@ module.exports = function run(args, rawArgs) {
 
     // Headless mode and non-Chrome browsers cannot run Accessibility scans; if no platform can,
     // drop accessibility before build start so no Accessibility build is registered.
+    // Resolve with accessibility on at the root, as checkAndSetAccessibility will set it, so a
+    // request made only on a browser entry survives a --browser override.
     if (isAccessibilitySession && isBrowserstackInfra) {
       try {
-        if (!capabilityHelper.getAccessibilityPlatforms(bsConfig).some((platform) => String(platform) === 'true')) {
+        const resolvedConfig = Object.assign({}, bsConfig, {
+          run_settings: Object.assign({}, bsConfig.run_settings, { accessibility: true }),
+        });
+        if (!capabilityHelper.getAccessibilityPlatforms(resolvedConfig).some((platform) => String(platform) === 'true')) {
           logger.debug('Accessibility disabled for the build as no platform supports it');
           isAccessibilitySession = false;
         }
