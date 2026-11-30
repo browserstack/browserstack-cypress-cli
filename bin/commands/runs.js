@@ -137,15 +137,15 @@ module.exports = function run(args, rawArgs) {
     // drop accessibility before build start so no Accessibility build is registered.
     // Decide with accessibility on at the root, as checkAndSetAccessibility will set it, so a
     // request made only on a browser entry survives a --browser override. Warn only for the
-    // platforms the user asked for: entries without a flag count only when no entry sets one.
+    // platforms the user asked for: entries without a flag count only when accessibility is on at
+    // the root or no entry sets one (a --browser override drops the entries' own flags).
     if (isAccessibilitySession && isBrowserstackInfra) {
       try {
         const withRootAccessibility = (accessibility) => Object.assign({}, bsConfig, {
           run_settings: Object.assign({}, bsConfig.run_settings, { accessibility }),
         });
-        const rootAccessibility = bsConfig.run_settings.accessibility;
         const hasBrowserLevelFlag = (bsConfig.browsers || []).some((browser) => browser.accessibility !== undefined);
-        const requestedRoot = (rootAccessibility === undefined || rootAccessibility === null) ? !hasBrowserLevelFlag : rootAccessibility;
+        const requestedRoot = String(bsConfig.run_settings.accessibility) === 'true' || !hasBrowserLevelFlag;
         capabilityHelper.getAccessibilityPlatforms(withRootAccessibility(requestedRoot));
         if (!capabilityHelper.getAccessibilityPlatforms(withRootAccessibility(true), false).some((platform) => String(platform) === 'true')) {
           logger.debug('Accessibility disabled for the build as no platform supports it');

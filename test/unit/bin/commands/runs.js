@@ -1718,6 +1718,30 @@ describe("runs", () => {
       });
     });
 
+    it("warns for a --browser override when root accessibility is false and a per-browser request cannot scan", () => {
+      perBrowserAccessibility = true;
+      utilsStub.setBrowsers = sandbox.stub().callsFake((bsConfig) => {
+        bsConfig.browsers = [{ browser: "chrome", os: "Windows 10", versions: ["latest"] }];
+        return Promise.resolve();
+      });
+      return run({ accessibility: false }, [{ browser: "chrome", os: "Windows 10", versions: ["latest"], accessibility: true }], { browser: "chrome" }).then(() => {
+        sinon.assert.calledOnce(logger.warn);
+        sinon.assert.calledWithMatch(logger.warn, /disabled for Windows 10-chrome/);
+        sinon.assert.calledOnceWithExactly(checkAndSetAccessibilityStub, sinon.match.object, false);
+      });
+    });
+
+    it("does not warn for an unflagged browser when root accessibility is false and another browser requests it", () => {
+      perBrowserAccessibility = true;
+      return run({ accessibility: false, headless: false }, [
+        { browser: "chrome", os: "Windows 10", versions: ["latest"], accessibility: true },
+        { browser: "firefox", os: "Windows 10", versions: ["latest"] },
+      ]).then(() => {
+        sinon.assert.notCalled(logger.warn);
+        sinon.assert.calledOnceWithExactly(checkAndSetAccessibilityStub, sinon.match.object, true);
+      });
+    });
+
     it("warns exactly once for a root-level request on a headless run", () => {
       return run({ accessibility: true }, chrome).then(() => {
         sinon.assert.calledOnce(logger.warn);
