@@ -1695,6 +1695,29 @@ describe("runs", () => {
       });
     });
 
+    it("warns only for browsers that requested accessibility when the request is per-browser", () => {
+      perBrowserAccessibility = true;
+      return run({ headless: false }, [
+        { browser: "chrome", os: "Windows 10", versions: ["latest"], accessibility: true },
+        { browser: "firefox", os: "Windows 10", versions: ["latest"] },
+      ]).then(() => {
+        sinon.assert.notCalled(logger.warn);
+        sinon.assert.calledOnceWithExactly(checkAndSetAccessibilityStub, sinon.match.object, true);
+      });
+    });
+
+    it("warns for a --browser override when a per-browser request cannot scan", () => {
+      perBrowserAccessibility = true;
+      utilsStub.setBrowsers = sandbox.stub().callsFake((bsConfig) => {
+        bsConfig.browsers = [{ browser: "chrome", os: "Windows 10", versions: ["latest"] }];
+        return Promise.resolve();
+      });
+      return run({}, [{ browser: "chrome", os: "Windows 10", versions: ["latest"], accessibility: true }], { browser: "chrome" }).then(() => {
+        sinon.assert.calledWithMatch(logger.warn, /disabled for Windows 10-chrome/);
+        sinon.assert.calledOnceWithExactly(checkAndSetAccessibilityStub, sinon.match.object, false);
+      });
+    });
+
     it("does not resolve platforms when accessibility is not requested", () => {
       return run({}, chrome).then(() => {
         sinon.assert.notCalled(capabilityHelperStub.getAccessibilityPlatforms);

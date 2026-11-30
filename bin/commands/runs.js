@@ -135,14 +135,19 @@ module.exports = function run(args, rawArgs) {
 
     // Headless mode and non-Chrome browsers cannot run Accessibility scans; if no platform can,
     // drop accessibility before build start so no Accessibility build is registered.
-    // Resolve with accessibility on at the root, as checkAndSetAccessibility will set it, so a
-    // request made only on a browser entry survives a --browser override.
+    // Decide with accessibility on at the root, as checkAndSetAccessibility will set it, so a
+    // request made only on a browser entry survives a --browser override. Warn only for the
+    // platforms the user asked for: entries without a flag count only when no entry sets one.
     if (isAccessibilitySession && isBrowserstackInfra) {
       try {
-        const resolvedConfig = Object.assign({}, bsConfig, {
-          run_settings: Object.assign({}, bsConfig.run_settings, { accessibility: true }),
+        const withRootAccessibility = (accessibility) => Object.assign({}, bsConfig, {
+          run_settings: Object.assign({}, bsConfig.run_settings, { accessibility }),
         });
-        if (!capabilityHelper.getAccessibilityPlatforms(resolvedConfig).some((platform) => String(platform) === 'true')) {
+        const rootAccessibility = bsConfig.run_settings.accessibility;
+        const hasBrowserLevelFlag = (bsConfig.browsers || []).some((browser) => browser.accessibility !== undefined);
+        const requestedRoot = (rootAccessibility === undefined || rootAccessibility === null) ? !hasBrowserLevelFlag : rootAccessibility;
+        capabilityHelper.getAccessibilityPlatforms(withRootAccessibility(requestedRoot));
+        if (!capabilityHelper.getAccessibilityPlatforms(withRootAccessibility(true), false).some((platform) => String(platform) === 'true')) {
           logger.debug('Accessibility disabled for the build as no platform supports it');
           isAccessibilitySession = false;
         }
