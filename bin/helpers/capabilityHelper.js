@@ -154,7 +154,7 @@ const caps = (bsConfig, zip) => {
       if (process.env.BROWSERSTACK_TEST_ACCESSIBILITY === 'true') {
         // If any of the platform has accessibility true, make it true
         bsConfig.run_settings["accessibility"] = true;
-        bsConfig.run_settings["accessibilityPlatforms"] = getAccessibilityPlatforms(bsConfig);
+        bsConfig.run_settings["accessibilityPlatforms"] = getAccessibilityPlatforms(bsConfig, false);
       }
 
       // Tells Rails this CLI's support files read Cypress.expose(), so it may run Cypress 16+.
@@ -213,11 +213,11 @@ const caps = (bsConfig, zip) => {
     resolve(data);
   })
 }
-const getAccessibilityPlatforms = (bsConfig) => {
+const getAccessibilityPlatforms = (bsConfig, logWarnings = true) => {
   const browserList = [];
   if (bsConfig.browsers) {
     bsConfig.browsers.forEach((element) => {
-      element.versions.forEach((version) => {
+      (element.versions || []).forEach((version) => {
         browserList.push({...element, version, platform: element.os + "-" + element.browser});
       });
     });
@@ -228,14 +228,22 @@ const getAccessibilityPlatforms = (bsConfig) => {
   if (!Utils.isUndefined(bsConfig.run_settings.accessibility)) {
     rootLevelAccessibility = bsConfig.run_settings.accessibility.toString() === 'true';
   }
+  const isHeaded = !Utils.isUndefined(bsConfig.run_settings.headless) && String(bsConfig.run_settings.headless) === "false";
   browserList.forEach((browserDetails, idx) => {
     accessibilityPlatforms[idx] = (browserDetails.accessibility === undefined) ? rootLevelAccessibility : browserDetails.accessibility;
-    if (Utils.isUndefined(bsConfig.run_settings.headless) || !(String(bsConfig.run_settings.headless) === "false")) {
-      logger.warn(`Accessibility Automation will not run on legacy headless mode. Switch to new headless mode or avoid using headless mode for ${browserDetails.platform}.`);
+    if (String(accessibilityPlatforms[idx]) !== 'true') return;
+
+    let reason = null;
+    if (!isHeaded) {
+      reason = `Accessibility Automation does not run in headless mode. Set "headless": false in run_settings or pass --headed to run Accessibility scans.`;
     } else if (browserDetails.browser && browserDetails.browser.toLowerCase() !== 'chrome') {
-      logger.warn(`Accessibility Automation will run only on Chrome browsers for ${browserDetails.platform}.`);
-    } else if (browserDetails.version && !browserDetails.version.includes('latest') && browserDetails.version <= 94) {
-      logger.warn(`Accessibility Automation will run only on Chrome browser version greater than 94 for ${browserDetails.platform}.`);
+      reason = `Accessibility Automation runs only on Chrome browsers.`;
+    } else if (browserDetails.version && !String(browserDetails.version).includes('latest') && browserDetails.version <= 94) {
+      reason = `Accessibility Automation runs only on Chrome browser versions greater than 94.`;
+    }
+    if (reason) {
+      accessibilityPlatforms[idx] = false;
+      if (logWarnings) logger.warn(`Accessibility Automation has been disabled for ${browserDetails.platform}. ${reason}`);
     }
   });
   return accessibilityPlatforms;
@@ -432,5 +440,6 @@ const validate = (bsConfig, args) => {
 module.exports = {
   caps,
   addCypressZipStartLocation,
+  getAccessibilityPlatforms,
   validate
 }

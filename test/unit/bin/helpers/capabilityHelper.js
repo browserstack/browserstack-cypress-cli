@@ -1763,4 +1763,145 @@ describe("capabilityHelper.js", () => {
       });
     });
   });
+
+  describe("getAccessibilityPlatforms", () => {
+    let warnStub;
+
+    const config = (runSettings, browsers) => ({
+      run_settings: runSettings,
+      browsers: browsers || [{ browser: "chrome", os: "Windows 10", versions: ["latest"] }],
+    });
+
+    beforeEach(() => {
+      warnStub = sinon.stub(logger, "warn");
+    });
+
+    afterEach(() => {
+      warnStub.restore();
+    });
+
+    it("disables accessibility when headless is unset", () => {
+      const platforms = capabilityHelper.getAccessibilityPlatforms(config({ accessibility: true }));
+      chai.assert.deepEqual(platforms, [false]);
+      sinon.assert.calledOnce(warnStub);
+      chai.assert.include(warnStub.firstCall.args[0], "Accessibility Automation has been disabled for Windows 10-chrome");
+      chai.assert.include(warnStub.firstCall.args[0], '"headless": false');
+      chai.assert.include(warnStub.firstCall.args[0], "--headed");
+    });
+
+    it("disables accessibility when headless is true", () => {
+      chai.assert.deepEqual(capabilityHelper.getAccessibilityPlatforms(config({ accessibility: true, headless: true })), [false]);
+      chai.assert.deepEqual(capabilityHelper.getAccessibilityPlatforms(config({ accessibility: true, headless: "true" })), [false]);
+      sinon.assert.calledTwice(warnStub);
+    });
+
+    it("keeps accessibility when headless is false", () => {
+      chai.assert.deepEqual(capabilityHelper.getAccessibilityPlatforms(config({ accessibility: true, headless: false })), [true]);
+      chai.assert.deepEqual(capabilityHelper.getAccessibilityPlatforms(config({ accessibility: "true", headless: "false" })), [true]);
+      sinon.assert.notCalled(warnStub);
+    });
+
+    it("keeps accessibility when --headed has set headless to false", () => {
+      const bsConfig = config({ accessibility: true });
+      require("../../../../bin/helpers/utils").setHeaded(bsConfig, { headed: true });
+      chai.assert.deepEqual(capabilityHelper.getAccessibilityPlatforms(bsConfig), [true]);
+      sinon.assert.notCalled(warnStub);
+    });
+
+    it("disables accessibility for non-Chrome browsers", () => {
+      const platforms = capabilityHelper.getAccessibilityPlatforms(config({ accessibility: true, headless: false }, [
+        { browser: "firefox", os: "Windows 10", versions: ["latest"] },
+        { browser: "edge", os: "OS X Monterey", versions: ["latest"] },
+      ]));
+      chai.assert.deepEqual(platforms, [false, false]);
+      sinon.assert.calledTwice(warnStub);
+      chai.assert.include(warnStub.firstCall.args[0], "disabled for Windows 10-firefox");
+      chai.assert.include(warnStub.firstCall.args[0], "only on Chrome browsers");
+    });
+
+    it("does not warn for an unflagged browser when accessibility is requested per browser", () => {
+      const platforms = capabilityHelper.getAccessibilityPlatforms(config({ headless: false }, [
+        { browser: "chrome", os: "Windows 10", versions: ["latest"], accessibility: true },
+        { browser: "firefox", os: "Windows 10", versions: ["latest"] },
+      ]));
+      chai.assert.deepEqual(platforms, [true, false]);
+      sinon.assert.notCalled(warnStub);
+    });
+
+    it("disables and warns for every platform when none can scan", () => {
+      const platforms = capabilityHelper.getAccessibilityPlatforms(config({ accessibility: true, headless: false }, [
+        { browser: "firefox", os: "Windows 10", versions: ["latest"] },
+        { browser: "edge", os: "Windows 11", versions: ["latest"] },
+        { browser: "chrome", os: "Windows 11", versions: ["90"] },
+      ]));
+      chai.assert.deepEqual(platforms, [false, false, false]);
+      sinon.assert.calledThrice(warnStub);
+      chai.assert.include(warnStub.getCall(0).args[0], "disabled for Windows 10-firefox");
+      chai.assert.include(warnStub.getCall(1).args[0], "disabled for Windows 11-edge");
+      chai.assert.include(warnStub.getCall(2).args[0], "greater than 94");
+    });
+
+    it("disables accessibility for Chrome 94 and below", () => {
+      const platforms = capabilityHelper.getAccessibilityPlatforms(config({ accessibility: true, headless: false }, [
+        { browser: "chrome", os: "Windows 10", versions: ["94", 90, "95", "latest-1"] },
+      ]));
+      chai.assert.deepEqual(platforms, [false, false, true, true]);
+      sinon.assert.calledTwice(warnStub);
+      chai.assert.include(warnStub.firstCall.args[0], "greater than 94");
+    });
+
+    it("disables only the unsupported platforms when platforms are mixed", () => {
+      const platforms = capabilityHelper.getAccessibilityPlatforms(config({ accessibility: true, headless: false }, [
+        { browser: "chrome", os: "Windows 10", versions: ["latest", "93"] },
+        { browser: "firefox", os: "Windows 10", versions: ["latest"] },
+      ]));
+      chai.assert.deepEqual(platforms, [true, false, false]);
+      sinon.assert.calledTwice(warnStub);
+    });
+
+    it("does not warn for platforms that already have accessibility off", () => {
+      chai.assert.deepEqual(capabilityHelper.getAccessibilityPlatforms(config({ headless: true })), [false]);
+      chai.assert.deepEqual(capabilityHelper.getAccessibilityPlatforms(config({ accessibility: false }, [
+        { browser: "firefox", os: "Windows 10", versions: ["latest"] },
+      ])), [false]);
+      sinon.assert.notCalled(warnStub);
+    });
+
+    it("lets per-browser accessibility override the root-level setting", () => {
+      const browsers = [
+        { browser: "chrome", os: "Windows 10", versions: ["latest"], accessibility: false },
+        { browser: "chrome", os: "OS X Monterey", versions: ["latest"], accessibility: true },
+      ];
+      chai.assert.deepEqual(capabilityHelper.getAccessibilityPlatforms(config({ accessibility: true, headless: false }, browsers)), [false, true]);
+      chai.assert.deepEqual(capabilityHelper.getAccessibilityPlatforms(config({ headless: "false" }, browsers)), [false, true]);
+      chai.assert.deepEqual(capabilityHelper.getAccessibilityPlatforms(config({ headless: true }, browsers)), [false, false]);
+      sinon.assert.calledOnce(warnStub);
+      chai.assert.include(warnStub.firstCall.args[0], "disabled for OS X Monterey-chrome");
+    });
+
+    it("does not warn when called with logWarnings false", () => {
+      chai.assert.deepEqual(capabilityHelper.getAccessibilityPlatforms(config({ accessibility: true }), false), [false]);
+      sinon.assert.notCalled(warnStub);
+    });
+
+    it("sends the resolved platforms in caps without repeating the warnings", () => {
+      const original = process.env.BROWSERSTACK_TEST_ACCESSIBILITY;
+      process.env.BROWSERSTACK_TEST_ACCESSIBILITY = "true";
+      const bsConfig = {
+        auth: { username: "random", access_key: "random" },
+        browsers: [
+          { browser: "chrome", os: "Windows 10", versions: ["latest"] },
+          { browser: "firefox", os: "Windows 10", versions: ["latest"] },
+        ],
+        run_settings: { headless: false },
+      };
+      return capabilityHelper.caps(bsConfig, { zip_url: "bs://<random_id>" }).then((data) => {
+        chai.assert.deepEqual(JSON.parse(JSON.parse(data).run_settings).accessibilityPlatforms, [true, false]);
+        sinon.assert.notCalled(warnStub);
+      }).finally(() => {
+        if (original === undefined) delete process.env.BROWSERSTACK_TEST_ACCESSIBILITY;
+        else process.env.BROWSERSTACK_TEST_ACCESSIBILITY = original;
+      });
+    });
+  });
 });
