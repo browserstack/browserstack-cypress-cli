@@ -78,6 +78,108 @@ describe("capabilityHelper.js", () => {
         });
     });
 
+    it("tells Rails it supports Cypress.expose()", () => {
+      let zip_url = "bs://<random>";
+      let bsConfig = {
+        auth: {
+          username: "random",
+          access_key: "random",
+        },
+        browsers: [
+          {
+            browser: "chrome",
+            os: "Windows 10",
+            versions: ["78"],
+          },
+        ],
+        run_settings: {
+          cypress_version: "16"
+        },
+        connection_settings: {
+          local: false
+        }
+      };
+      return capabilityHelper
+        .caps(bsConfig, { zip_url: zip_url })
+        .then(function (data) {
+          chai.assert.equal(JSON.parse(JSON.parse(data).run_settings).cypressExposeSupport, true);
+        })
+        .catch((error) => {
+          chai.assert.fail("Promise error");
+        });
+    });
+
+    describe("cypress_version sent with accessibility", () => {
+      const sentRunSettings = (runSettings) => {
+        let bsConfig = {
+          auth: { username: "random", access_key: "random" },
+          browsers: [{ browser: "chrome", os: "Windows 10", versions: ["78"] }],
+          run_settings: runSettings,
+          connection_settings: { local: false }
+        };
+        return capabilityHelper
+          .caps(bsConfig, { zip_url: "bs://<random>" })
+          .then((data) => ({ sent: JSON.parse(JSON.parse(data).run_settings), bsConfig }));
+      };
+
+      it("asks for Cypress 15 when accessibility is on and no version is given", () => {
+        return sentRunSettings({ accessibility: true }).then(({ sent, bsConfig }) => {
+          chai.assert.equal(sent.cypress_version, "15");
+          chai.assert.isUndefined(bsConfig.run_settings.cypress_version);
+        });
+      });
+
+      it("keeps the user's version when accessibility is on", () => {
+        return sentRunSettings({ accessibility: true, cypress_version: "15.10.0" }).then(({ sent }) => {
+          chai.assert.equal(sent.cypress_version, "15.10.0");
+        });
+      });
+
+      it("sends no version when accessibility is off and none is given", () => {
+        return sentRunSettings({ accessibility: false }).then(({ sent }) => {
+          chai.assert.isUndefined(sent.cypress_version);
+        });
+      });
+
+      // Rails runs 16.2.0 for any 16.x it doesn't list, so every Cypress 16 request needs it.
+      ["16", "16.latest", "16.latest-1", "16.2", "16.0.0", "16.1.0", "16.1.1", "16.2.0", "16.2.1", "16.3.0"].forEach((version) => {
+        it(`adds forceHttp1=true for accessibility on cypress_version ${version}`, () => {
+          return sentRunSettings({ accessibility: true, cypress_version: version }).then(({ sent, bsConfig }) => {
+            chai.assert.equal(sent.config, "forceHttp1=true");
+            chai.assert.isUndefined(bsConfig.run_settings.config);
+          });
+        });
+      });
+
+      it("keeps the user's other config keys when adding forceHttp1", () => {
+        return sentRunSettings({ accessibility: true, cypress_version: "16.2.0", config: "video=false,baseUrl=https://x.test" }).then(({ sent }) => {
+          chai.assert.equal(sent.config, "video=false,baseUrl=https://x.test,forceHttp1=true");
+        });
+      });
+
+      ["forceHttp1=false", "video=true, forceHttp1 = false"].forEach((config) => {
+        it(`does not override a forceHttp1 the user set (${config})`, () => {
+          return sentRunSettings({ accessibility: true, cypress_version: "16", config }).then(({ sent }) => {
+            chai.assert.equal(sent.config, config);
+          });
+        });
+      });
+
+      [
+        ["accessibility on, Cypress 15", { accessibility: true, cypress_version: "15.21.1" }],
+        ["accessibility on, no version (pinned to 15)", { accessibility: true }],
+        ["accessibility off, Cypress 16", { accessibility: false, cypress_version: "16.2.0" }],
+        ["accessibility on, cypress_version latest", { accessibility: true, cypress_version: "latest" }],
+        ["accessibility on, Cypress 17", { accessibility: true, cypress_version: "17.0.0" }],
+      ].forEach(([name, runSettings]) => {
+        it(`does not add forceHttp1 for ${name}`, () => {
+          return sentRunSettings(runSettings).then(({ sent }) => {
+            chai.assert.isUndefined(sent.config);
+          });
+        });
+      });
+    });
+
     it("handle empty test_suite", () => {
       let zip_url = undefined;
       let incorrectBsConfig = {
@@ -723,6 +825,57 @@ describe("capabilityHelper.js", () => {
   });
 
   describe("validate", () => {
+
+    describe("validate cypress_version when accessibility is on", () => {
+      let savedA11yEnv;
+      const a11yConfig = (runSettings) => ({
+        auth: {},
+        browsers: [{ browser: "chrome", os: "Windows 10", versions: ["78"] }],
+        run_settings: runSettings,
+      });
+      const validateError = (bsConfig) =>
+        capabilityHelper.validate(bsConfig, { parallels: undefined }).then(() => undefined, (error) => error);
+
+      beforeEach(() => {
+        savedA11yEnv = process.env.BROWSERSTACK_TEST_ACCESSIBILITY;
+        delete process.env.BROWSERSTACK_TEST_ACCESSIBILITY;
+      });
+
+      afterEach(() => {
+        if (savedA11yEnv === undefined) delete process.env.BROWSERSTACK_TEST_ACCESSIBILITY;
+        else process.env.BROWSERSTACK_TEST_ACCESSIBILITY = savedA11yEnv;
+      });
+
+      ["17", "17.0.0", "17.latest", 18].forEach((version) => {
+        it(`rejects cypress_version ${version} with accessibility on`, () => {
+          return validateError(a11yConfig({ accessibility: true, cypress_version: version })).then((error) => {
+            chai.assert.equal(error, Constants.validationMessages.ACCESSIBILITY_CYPRESS_VERSION_UNSUPPORTED);
+          });
+        });
+      });
+
+      it("rejects cypress_version 17 when accessibility is on through BROWSERSTACK_TEST_ACCESSIBILITY", () => {
+        process.env.BROWSERSTACK_TEST_ACCESSIBILITY = 'true';
+        return validateError(a11yConfig({ cypress_version: "17" })).then((error) => {
+          chai.assert.equal(error, Constants.validationMessages.ACCESSIBILITY_CYPRESS_VERSION_UNSUPPORTED);
+        });
+      });
+
+      [
+        ["cypress_version 15 with accessibility on", { accessibility: true, cypress_version: "15" }],
+        ["cypress_version 16 with accessibility on", { accessibility: true, cypress_version: "16" }],
+        ["cypress_version 16.2.0 with accessibility on", { accessibility: true, cypress_version: "16.2.0" }],
+        ["no cypress_version with accessibility on", { accessibility: "true" }],
+        ["cypress_version 17 with accessibility off", { accessibility: false, cypress_version: "17" }],
+        ["cypress_version 17 without accessibility", { cypress_version: "17" }],
+      ].forEach(([name, runSettings]) => {
+        it(`does not reject ${name} for accessibility`, () => {
+          return validateError(a11yConfig(runSettings)).then((error) => {
+            chai.assert.notEqual(error, Constants.validationMessages.ACCESSIBILITY_CYPRESS_VERSION_UNSUPPORTED);
+          });
+        });
+      });
+    });
 
     describe("validate parallels specified in bsconfig and arguments", () => {
       beforeEach(() => {
@@ -1607,6 +1760,147 @@ describe("capabilityHelper.js", () => {
             fs.existsSync.restore();
             fs.statSync.restore();
           });
+      });
+    });
+  });
+
+  describe("getAccessibilityPlatforms", () => {
+    let warnStub;
+
+    const config = (runSettings, browsers) => ({
+      run_settings: runSettings,
+      browsers: browsers || [{ browser: "chrome", os: "Windows 10", versions: ["latest"] }],
+    });
+
+    beforeEach(() => {
+      warnStub = sinon.stub(logger, "warn");
+    });
+
+    afterEach(() => {
+      warnStub.restore();
+    });
+
+    it("disables accessibility when headless is unset", () => {
+      const platforms = capabilityHelper.getAccessibilityPlatforms(config({ accessibility: true }));
+      chai.assert.deepEqual(platforms, [false]);
+      sinon.assert.calledOnce(warnStub);
+      chai.assert.include(warnStub.firstCall.args[0], "Accessibility Automation has been disabled for Windows 10-chrome");
+      chai.assert.include(warnStub.firstCall.args[0], '"headless": false');
+      chai.assert.include(warnStub.firstCall.args[0], "--headed");
+    });
+
+    it("disables accessibility when headless is true", () => {
+      chai.assert.deepEqual(capabilityHelper.getAccessibilityPlatforms(config({ accessibility: true, headless: true })), [false]);
+      chai.assert.deepEqual(capabilityHelper.getAccessibilityPlatforms(config({ accessibility: true, headless: "true" })), [false]);
+      sinon.assert.calledTwice(warnStub);
+    });
+
+    it("keeps accessibility when headless is false", () => {
+      chai.assert.deepEqual(capabilityHelper.getAccessibilityPlatforms(config({ accessibility: true, headless: false })), [true]);
+      chai.assert.deepEqual(capabilityHelper.getAccessibilityPlatforms(config({ accessibility: "true", headless: "false" })), [true]);
+      sinon.assert.notCalled(warnStub);
+    });
+
+    it("keeps accessibility when --headed has set headless to false", () => {
+      const bsConfig = config({ accessibility: true });
+      require("../../../../bin/helpers/utils").setHeaded(bsConfig, { headed: true });
+      chai.assert.deepEqual(capabilityHelper.getAccessibilityPlatforms(bsConfig), [true]);
+      sinon.assert.notCalled(warnStub);
+    });
+
+    it("disables accessibility for non-Chrome browsers", () => {
+      const platforms = capabilityHelper.getAccessibilityPlatforms(config({ accessibility: true, headless: false }, [
+        { browser: "firefox", os: "Windows 10", versions: ["latest"] },
+        { browser: "edge", os: "OS X Monterey", versions: ["latest"] },
+      ]));
+      chai.assert.deepEqual(platforms, [false, false]);
+      sinon.assert.calledTwice(warnStub);
+      chai.assert.include(warnStub.firstCall.args[0], "disabled for Windows 10-firefox");
+      chai.assert.include(warnStub.firstCall.args[0], "only on Chrome browsers");
+    });
+
+    it("does not warn for an unflagged browser when accessibility is requested per browser", () => {
+      const platforms = capabilityHelper.getAccessibilityPlatforms(config({ headless: false }, [
+        { browser: "chrome", os: "Windows 10", versions: ["latest"], accessibility: true },
+        { browser: "firefox", os: "Windows 10", versions: ["latest"] },
+      ]));
+      chai.assert.deepEqual(platforms, [true, false]);
+      sinon.assert.notCalled(warnStub);
+    });
+
+    it("disables and warns for every platform when none can scan", () => {
+      const platforms = capabilityHelper.getAccessibilityPlatforms(config({ accessibility: true, headless: false }, [
+        { browser: "firefox", os: "Windows 10", versions: ["latest"] },
+        { browser: "edge", os: "Windows 11", versions: ["latest"] },
+        { browser: "chrome", os: "Windows 11", versions: ["90"] },
+      ]));
+      chai.assert.deepEqual(platforms, [false, false, false]);
+      sinon.assert.calledThrice(warnStub);
+      chai.assert.include(warnStub.getCall(0).args[0], "disabled for Windows 10-firefox");
+      chai.assert.include(warnStub.getCall(1).args[0], "disabled for Windows 11-edge");
+      chai.assert.include(warnStub.getCall(2).args[0], "greater than 94");
+    });
+
+    it("disables accessibility for Chrome 94 and below", () => {
+      const platforms = capabilityHelper.getAccessibilityPlatforms(config({ accessibility: true, headless: false }, [
+        { browser: "chrome", os: "Windows 10", versions: ["94", 90, "95", "latest-1"] },
+      ]));
+      chai.assert.deepEqual(platforms, [false, false, true, true]);
+      sinon.assert.calledTwice(warnStub);
+      chai.assert.include(warnStub.firstCall.args[0], "greater than 94");
+    });
+
+    it("disables only the unsupported platforms when platforms are mixed", () => {
+      const platforms = capabilityHelper.getAccessibilityPlatforms(config({ accessibility: true, headless: false }, [
+        { browser: "chrome", os: "Windows 10", versions: ["latest", "93"] },
+        { browser: "firefox", os: "Windows 10", versions: ["latest"] },
+      ]));
+      chai.assert.deepEqual(platforms, [true, false, false]);
+      sinon.assert.calledTwice(warnStub);
+    });
+
+    it("does not warn for platforms that already have accessibility off", () => {
+      chai.assert.deepEqual(capabilityHelper.getAccessibilityPlatforms(config({ headless: true })), [false]);
+      chai.assert.deepEqual(capabilityHelper.getAccessibilityPlatforms(config({ accessibility: false }, [
+        { browser: "firefox", os: "Windows 10", versions: ["latest"] },
+      ])), [false]);
+      sinon.assert.notCalled(warnStub);
+    });
+
+    it("lets per-browser accessibility override the root-level setting", () => {
+      const browsers = [
+        { browser: "chrome", os: "Windows 10", versions: ["latest"], accessibility: false },
+        { browser: "chrome", os: "OS X Monterey", versions: ["latest"], accessibility: true },
+      ];
+      chai.assert.deepEqual(capabilityHelper.getAccessibilityPlatforms(config({ accessibility: true, headless: false }, browsers)), [false, true]);
+      chai.assert.deepEqual(capabilityHelper.getAccessibilityPlatforms(config({ headless: "false" }, browsers)), [false, true]);
+      chai.assert.deepEqual(capabilityHelper.getAccessibilityPlatforms(config({ headless: true }, browsers)), [false, false]);
+      sinon.assert.calledOnce(warnStub);
+      chai.assert.include(warnStub.firstCall.args[0], "disabled for OS X Monterey-chrome");
+    });
+
+    it("does not warn when called with logWarnings false", () => {
+      chai.assert.deepEqual(capabilityHelper.getAccessibilityPlatforms(config({ accessibility: true }), false), [false]);
+      sinon.assert.notCalled(warnStub);
+    });
+
+    it("sends the resolved platforms in caps without repeating the warnings", () => {
+      const original = process.env.BROWSERSTACK_TEST_ACCESSIBILITY;
+      process.env.BROWSERSTACK_TEST_ACCESSIBILITY = "true";
+      const bsConfig = {
+        auth: { username: "random", access_key: "random" },
+        browsers: [
+          { browser: "chrome", os: "Windows 10", versions: ["latest"] },
+          { browser: "firefox", os: "Windows 10", versions: ["latest"] },
+        ],
+        run_settings: { headless: false },
+      };
+      return capabilityHelper.caps(bsConfig, { zip_url: "bs://<random_id>" }).then((data) => {
+        chai.assert.deepEqual(JSON.parse(JSON.parse(data).run_settings).accessibilityPlatforms, [true, false]);
+        sinon.assert.notCalled(warnStub);
+      }).finally(() => {
+        if (original === undefined) delete process.env.BROWSERSTACK_TEST_ACCESSIBILITY;
+        else process.env.BROWSERSTACK_TEST_ACCESSIBILITY = original;
       });
     });
   });
