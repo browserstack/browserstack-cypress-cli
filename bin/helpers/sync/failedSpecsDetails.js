@@ -22,7 +22,7 @@ let failedSpecsDetails = (data) => {
   return new Promise((resolve, reject) => {
     if (!data.exitCode) data.exitCode = 0;
 
-    if (data.specs.length === 0) resolve(data); // return if no failed/skipped tests.
+    if (data.specs.length === 0) return resolve(data); // return if no failed/skipped tests.
 
     let failedSpecs = false;
     let specResultHeader = Constants.syncCLI.FAILED_SPEC_DETAILS_COL_HEADER.map((col) => {
@@ -46,6 +46,8 @@ let failedSpecsDetails = (data) => {
         spec.sessionId,
       ]);
     });
+
+    if (specData.length === 1) return resolve(data);
 
     let tableConfig = {
       border: tablePrinter.getBorderCharacters('ramac'),
