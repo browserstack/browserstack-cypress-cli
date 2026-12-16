@@ -32,6 +32,26 @@ describe("failedSpecsDetails", () => {
         expect(result).to.equal(data);
       });
     });
+
+    it('does not print failed/skipped report when specs is empty', () => {
+      return specDetails.failedSpecsDetails(data).then((result) => {
+        expect(result).to.equal(data);
+        expect(logger.info.called).to.be.false;
+      });
+    });
+  });
+
+  context("all specs passed", () => {
+    it('does not print failed/skipped report when all specs passed', () => {
+      const data = {
+        specs: [{ specName: 'spec1.js', status: 'Passed', combination: 'Win 10 / Chrome 78', sessionId: '3d3rdf3r...' }],
+        exitCode: 0
+      };
+      return specDetails.failedSpecsDetails(data).then((result) => {
+        expect(result).to.equal(data);
+        expect(logger.info.called).to.be.false;
+      });
+    });
   });
 
   context("data does not have failed specs", () => {
